@@ -7,3 +7,5 @@ The collection workflow runs on the default branch with the protected `collector
 Run `npm ci --ignore-scripts` and `npm test` to exercise the worker with synthetic fixtures. Pull requests run these checks without provider or database credentials. Workflow output contains counts, durations and fixed statuses. Fare responses go directly to private storage.
 
 [Aviasales Data API](https://support.travelpayouts.com/hc/en-us/articles/203956163-Aviasales-Data-API) · [Provider rate limits](https://support.travelpayouts.com/hc/en-us/articles/4402565416594-API-rate-limits)
+
+The final step publishes the planner files in one private database transaction. It runs on a duplicate dispatch as well, so a missed publication can be retried without another fare collection. The dedicated publisher login can execute two fixed database functions. It cannot read raw provider responses or write directly to tables. The runner receives the small set of eligible receipt candidates and approved cost inputs in memory. It prints publication status and a file count. The ECB daily reference feed supplies exchange rates. Approved room and cost records stay in private storage.

@@ -55,3 +55,8 @@ jobs:
           TRAVELPAYOUTS_API_TOKEN: ${{ secrets.TRAVELPAYOUTS_API_TOKEN }}
           TURKEY_STUDY_START: ${{ vars.TURKEY_STUDY_START }}
         run: node worker.mjs
+      - name: Publish eligible planner files
+        if: ${{ !cancelled() && steps.slot.outcome == 'success' }}
+        env:
+          PUBLISHER_DATABASE_URL: ${{ secrets.PUBLISHER_DATABASE_URL }}
+        run: node publish.mjs
