@@ -78,15 +78,16 @@ export async function studyRoute(
   const stamps = await sample(
     latestUrl(origin, destination, departure.slice(0, 7)),
   );
+  const measuredAt = now();
   const keys = new Set(
     stamps.rows
       .filter((r) => {
-        const age = now() - Date.parse(r.fareObservedAt);
+        const age = measuredAt - Date.parse(r.fareObservedAt);
         return (
           r.actual !== false &&
           (!r.cabin || r.cabin === "economy") &&
           age >= 0 &&
-          age <= 7 * 86400000
+          age < 48 * 60 * 60 * 1000
         );
       })
       .map((r) => [r.departureDate, r.returnDate, r.priceMinor].join("|")),

@@ -239,7 +239,7 @@ test("Turkey sampling distinguishes exact airports, dates, truncation and a seve
   assert.equal(studyDay(slot, "2026-12-04"), undefined);
   assert.equal(studyDay(slot.replace("T04", "T16"), "2026-12-04"), date);
   assert.equal(studyDay("2026-12-11T16:17:00Z", "2026-12-04"), undefined);
-  async function sample(dst, budget) {
+  async function sample(dst, budget, foundAt = stamp.found_at) {
     let cells,
       calls = 0;
     const rpc = async (cmd, ...args) => {
@@ -253,7 +253,7 @@ test("Turkey sampling distinguishes exact airports, dates, truncation and a seve
         return {
           body: data(
             url.pathname.endsWith("get_latest_prices")
-              ? [stamp]
+              ? [{ ...stamp, found_at: foundAt }]
               : url.searchParams.get("return_at") === returning
                 ? [fixture]
                 : [],
@@ -266,6 +266,17 @@ test("Turkey sampling distinguishes exact airports, dates, truncation and a seve
   }
   assert.equal((await sample("SAW", 15)).cells[1].observed, true);
   assert.equal((await sample("IST", 15)).cells[1].observed, false);
+  const cutoff = now() - 48 * 60 * 60 * 1000;
+  for (const [at, eligible] of [
+    [cutoff + 1, true],
+    [cutoff, false],
+    [cutoff - 1, false],
+    [now() + 1, false],
+  ]) {
+    const { cells } = await sample("SAW", 15, new Date(at).toISOString());
+    assert.equal(cells[1].observed, eligible);
+    assert.equal(cells[1].complete, true);
+  }
   const partial = await sample("SAW", 1);
   assert.equal(partial.calls, 1);
   assert.equal(partial.cells.filter((c) => c.complete).length, 0);
