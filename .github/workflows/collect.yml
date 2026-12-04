@@ -1,0 +1,51 @@
+name: Collect cached fares
+on:
+  schedule:
+    - cron: "17 5 * * *"
+    - cron: "17 17 * * *"
+  workflow_dispatch:
+    inputs:
+      half:
+        description: UTC collection slot
+        required: true
+        type: choice
+        options: [am, pm]
+      date:
+        description: Optional UTC slot date (YYYY-MM-DD)
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: fare-collector
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.repository == 'artshllk/trip-range-fare-collector' && github.ref == 'refs/heads/main' && vars.COLLECTION_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 105
+    environment: collector
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: slot
+        name: Claim the UTC slot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COLLECTOR_DATABASE_URL: ${{ secrets.COLLECTOR_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          TRIGGERED_AT=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          export TRIGGERED_AT
+          node slot.mjs
+      - if: steps.slot.outputs.claimed == 'true'
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - if: steps.slot.outputs.claimed == 'true'
+        name: Collect and record private receipts
+        env:
+          COLLECTOR_DATABASE_URL: ${{ secrets.COLLECTOR_DATABASE_URL }}
+          TRAVELPAYOUTS_API_TOKEN: ${{ secrets.TRAVELPAYOUTS_API_TOKEN }}
+          TURKEY_STUDY_START: ${{ vars.TURKEY_STUDY_START }}
+        run: node worker.mjs
