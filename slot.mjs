@@ -78,11 +78,14 @@ async function main() {
   )
     throw Error("slot-unavailable");
   appendFileSync(env.GITHUB_OUTPUT, "claimed=" + (state === "claimed") + "\n");
-  if (state === "claimed")
+  if (state === "claimed") {
+    // The Actions runner echoes GITHUB_ENV on subsequent steps.
+    console.log("::add-mask::" + actor);
     appendFileSync(
       env.GITHUB_ENV,
       "COLLECTION_SLOT=" + slot + "\nCOLLECTION_ACTOR=" + actor + "\n",
     );
+  }
   console.log("Slot " + state);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
