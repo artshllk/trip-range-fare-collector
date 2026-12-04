@@ -18,7 +18,7 @@ export const studyOrigins = [
   "SKP",
 ];
 export const studyDestinations = ["IST", "SAW", "AYT", "ADB", "DLM", "BJV"];
-const city = (code) => ({ BSL: "EAP", SAW: "IST" })[code] ?? code;
+const city = (code) => ({ BSL: "EAP", SAW: "IST", ADB: "IZM" })[code] ?? code;
 const matchesCity = (actual, code) => actual === code || actual === city(code);
 
 export function studyDay(slot, start) {
@@ -76,7 +76,7 @@ export async function studyRoute(
     return { rows, complete: false };
   }
   const stamps = await sample(
-    latestUrl(origin, destination, departure.slice(0, 7)),
+    latestUrl(city(origin), city(destination), departure.slice(0, 7)),
   );
   const measuredAt = now();
   const keys = new Set(
@@ -86,6 +86,8 @@ export async function studyRoute(
         return (
           r.actual !== false &&
           (!r.cabin || r.cabin === "economy") &&
+          (!r.originAirport || r.originAirport === origin) &&
+          (!r.destinationAirport || r.destinationAirport === destination) &&
           age >= 0 &&
           age < 48 * 60 * 60 * 1000
         );
