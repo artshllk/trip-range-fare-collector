@@ -41,6 +41,12 @@ jobs:
           export TRIGGERED_AT
           node slot.mjs
       - if: steps.slot.outputs.claimed == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - if: steps.slot.outputs.claimed == 'true'
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
       - if: steps.slot.outputs.claimed == 'true'
         name: Collect and record private receipts
