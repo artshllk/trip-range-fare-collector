@@ -2,9 +2,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const host = "https://api.travelpayouts.com";
 const base = "/aviasales/v3/";
-const limits = new Map([
-  [base + "prices_for_dates", 400],
-  [base + "get_latest_prices", 200],
+/**
+ * Calls allowed per window, per endpoint. The provider admits 300 latest-price calls
+ * per 65 s; 270 leaves 10% for header drift and the planner's own reads. Exact-date
+ * reads stay at 400 a minute. Lower advertised rates and an exhausted window still
+ * slow the lane, and a 429 still stops every lane (below).
+ */
+export const endpointLimits = new Map([
+  [base + "prices_for_dates", { calls: 400, windowMs: 60_000 }],
+  [base + "get_latest_prices", { calls: 270, windowMs: 65_000 }],
 ]);
 
 export function exactUrl(origin, departure, returning, destination) {
@@ -39,6 +45,7 @@ export function latestUrl(origin, destination, period) {
     limit: "1000",
     page: "1",
     show_to_affiliates: "true",
+    market: "us",
   });
   return url;
 }
@@ -76,7 +83,7 @@ export function createProvider({
     const signal = deadline
       ? AbortSignal.any([abort.signal, deadline])
       : abort.signal;
-    const limit = limits.get(url.pathname);
+    const limit = endpointLimits.get(url.pathname);
     if (
       !limit ||
       url.origin !== host ||
@@ -88,7 +95,7 @@ export function createProvider({
       throw Error("invalid-target");
     const state = states.get(url.pathname) ?? {
       last: -Infinity,
-      spacing: 60000 / limit,
+      spacing: limit.windowMs / limit.calls,
       seq: 0,
       pending: 0,
       remaining: Infinity,

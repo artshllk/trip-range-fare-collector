@@ -24,7 +24,9 @@ jobs:
   collect:
     if: github.repository == 'artshllk/trip-range-fare-collector' && github.ref == 'refs/heads/main' && vars.COLLECTION_ENABLED == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 105
+    # Room for ten origins: no origin-month starts after slot + 3 h 30 (worker.mjs),
+    # and the slot window ends at slot + 4 h.
+    timeout-minutes: 230
     environment: collector
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -54,6 +56,7 @@ jobs:
           COLLECTOR_DATABASE_URL: ${{ secrets.COLLECTOR_DATABASE_URL }}
           TRAVELPAYOUTS_API_TOKEN: ${{ secrets.TRAVELPAYOUTS_API_TOKEN }}
           TURKEY_STUDY_START: ${{ vars.TURKEY_STUDY_START }}
+          BERGAMO_STUDY_START: ${{ vars.BERGAMO_STUDY_START }}
         run: node worker.mjs
       - name: Publish eligible planner files
         if: ${{ !cancelled() && steps.slot.outcome == 'success' }}

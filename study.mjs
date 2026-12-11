@@ -1,4 +1,4 @@
-import { addDays } from "./format.mjs";
+import { addDays, displayableObservation, isCalendarDate } from "./format.mjs";
 import { exactUrl, latestUrl } from "./provider.mjs";
 import { parsePage } from "./collection.mjs";
 
@@ -22,14 +22,8 @@ const city = (code) => ({ BSL: "EAP", SAW: "IST", ADB: "IZM" })[code] ?? code;
 const matchesCity = (actual, code) => actual === code || actual === city(code);
 
 export function studyDay(slot, start) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(start ?? "") || !slot.includes("T16:17:"))
-    return;
+  if (!isCalendarDate(start) || !slot.includes("T16:17:")) return;
   const first = Date.parse(start + "T00:00Z");
-  if (
-    !Number.isFinite(first) ||
-    new Date(first).toISOString().slice(0, 10) !== start
-  )
-    return;
   const day = slot.slice(0, 10);
   const index = (Date.parse(day + "T00:00Z") - first) / 86400000;
   if (index >= 0 && index < 7) return addDays(day, (index + 1) * 7);
@@ -82,14 +76,13 @@ export async function studyRoute(
   const keys = new Set(
     stamps.rows
       .filter((r) => {
-        const age = measuredAt - Date.parse(r.fareObservedAt);
+        // The production planner's display window (96 hours since 10 December 2026).
         return (
           r.actual !== false &&
           (!r.cabin || r.cabin === "economy") &&
           (!r.originAirport || r.originAirport === origin) &&
           (!r.destinationAirport || r.destinationAirport === destination) &&
-          age >= 0 &&
-          age < 48 * 60 * 60 * 1000
+          displayableObservation(r.fareObservedAt, measuredAt)
         );
       })
       .map((r) => [r.departureDate, r.returnDate, r.priceMinor].join("|")),

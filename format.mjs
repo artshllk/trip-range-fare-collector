@@ -1,4 +1,12 @@
 // Generated from the reviewed fare normalization and collection rules.
+// src/domain/fare-display.ts
+var FARE_DISPLAY_MS = 96 * 60 * 60 * 1e3;
+var FARE_AGEING_MS = 48 * 60 * 60 * 1e3;
+function displayableObservation(observedAt, now) {
+  const seen = Date.parse(observedAt);
+  return Number.isFinite(seen) && seen <= now && now < seen + FARE_DISPLAY_MS;
+}
+
 // src/domain/money/currency.ts
 var currencyMetadata = {
   EUR: { symbol: "\u20AC", minorUnits: 2 },
@@ -165,10 +173,7 @@ var fare_warm_default = {
     {
       code: "TIA",
       currency: "EUR",
-      nights: [
-        2,
-        3
-      ]
+      nights: [2, 3]
     },
     {
       code: "LON",
@@ -181,19 +186,12 @@ var fare_warm_default = {
         "LCY",
         "SEN"
       ],
-      nights: [
-        2,
-        3,
-        7
-      ]
+      nights: [2, 3, 7]
     },
     {
       code: "BCN",
       currency: "EUR",
-      nights: [
-        2,
-        3
-      ]
+      nights: [2, 3]
     },
     {
       code: "WAW",
@@ -202,15 +200,441 @@ var fare_warm_default = {
         "WAW",
         "WMI"
       ],
-      nights: [
-        2,
-        3,
-        7
+      nights: [2, 3, 7]
+    },
+    {
+      code: "IST",
+      currency: "EUR",
+      airports: [
+        "IST",
+        "SAW"
+      ],
+      nights: [2, 3, 7]
+    },
+    {
+      code: "MIL",
+      currency: "EUR",
+      airports: [
+        "MXP",
+        "LIN",
+        "BGY"
+      ],
+      nights: [2, 3, 7]
+    },
+    {
+      code: "PAR",
+      currency: "EUR",
+      airports: [
+        "CDG",
+        "ORY",
+        "BVA"
+      ],
+      nights: [2, 3, 7]
+    },
+    {
+      code: "VIE",
+      currency: "EUR",
+      airports: [
+        "VIE"
+      ],
+      nights: [2, 3, 7]
+    },
+    {
+      code: "BUD",
+      currency: "EUR",
+      airports: [
+        "BUD"
+      ],
+      nights: [2, 3, 7]
+    },
+    {
+      code: "ROM",
+      currency: "EUR",
+      airports: [
+        "FCO",
+        "CIA"
+      ],
+      nights: [2, 3, 7]
+    },
+    {
+      code: "AUH",
+      currency: "EUR",
+      airports: [
+        "AUH"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "AMS",
+      currency: "EUR",
+      airports: [
+        "AMS"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "ANK",
+      currency: "EUR",
+      airports: [
+        "ESB"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "ATH",
+      currency: "EUR",
+      airports: [
+        "ATH"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "BEG",
+      currency: "EUR",
+      airports: [
+        "BEG"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "BER",
+      currency: "EUR",
+      airports: [
+        "BER"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "BHX",
+      currency: "EUR",
+      airports: [
+        "BHX"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "BRU",
+      currency: "EUR",
+      airports: [
+        "BRU",
+        "CRL"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "BUH",
+      currency: "EUR",
+      airports: [
+        "OTP",
+        "BBU"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "CAI",
+      currency: "EUR",
+      airports: [
+        "CAI",
+        "SPX",
+        "CCE"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "CMN",
+      currency: "EUR",
+      airports: [
+        "CMN"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "CPH",
+      currency: "EUR",
+      airports: [
+        "CPH"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "DOH",
+      currency: "EUR",
+      airports: [
+        "DOH"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "DXB",
+      currency: "EUR",
+      airports: [
+        "DXB",
+        "DWC"
+      ],
+      nights: [2, 3],
+      wave: 2,
+      neighbours: [
+        "SHJ"
       ]
+    },
+    {
+      code: "DUB",
+      currency: "EUR",
+      airports: [
+        "DUB"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "DUS",
+      currency: "EUR",
+      airports: [
+        "DUS",
+        "NRN"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "EDI",
+      currency: "EUR",
+      airports: [
+        "EDI"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "FRA",
+      currency: "EUR",
+      airports: [
+        "FRA",
+        "HHN"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "GVA",
+      currency: "EUR",
+      airports: [
+        "GVA"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "HAM",
+      currency: "EUR",
+      airports: [
+        "HAM",
+        "LBC"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "HEL",
+      currency: "EUR",
+      airports: [
+        "HEL"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "IZM",
+      currency: "EUR",
+      airports: [
+        "ADB"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "JED",
+      currency: "EUR",
+      airports: [
+        "JED"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "KRK",
+      currency: "EUR",
+      airports: [
+        "KRK"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "LIS",
+      currency: "EUR",
+      airports: [
+        "LIS"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "MAD",
+      currency: "EUR",
+      airports: [
+        "MAD"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "MAN",
+      currency: "EUR",
+      airports: [
+        "MAN"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "MUC",
+      currency: "EUR",
+      airports: [
+        "MUC"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "NAP",
+      currency: "EUR",
+      airports: [
+        "NAP"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "NCE",
+      currency: "EUR",
+      airports: [
+        "NCE"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "OSL",
+      currency: "EUR",
+      airports: [
+        "OSL",
+        "TRF"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "OPO",
+      currency: "EUR",
+      airports: [
+        "OPO"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "PRG",
+      currency: "EUR",
+      airports: [
+        "PRG"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "RUH",
+      currency: "EUR",
+      airports: [
+        "RUH"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "SOF",
+      currency: "EUR",
+      airports: [
+        "SOF"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "STO",
+      currency: "EUR",
+      airports: [
+        "ARN",
+        "BMA",
+        "NYO",
+        "VST"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "TLV",
+      currency: "EUR",
+      airports: [
+        "TLV"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "VLC",
+      currency: "EUR",
+      airports: [
+        "VLC"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "VCE",
+      currency: "EUR",
+      airports: [
+        "VCE",
+        "TSF"
+      ],
+      nights: [2, 3],
+      wave: 2
+    },
+    {
+      code: "ZRH",
+      currency: "EUR",
+      airports: [
+        "ZRH"
+      ],
+      nights: [2, 3],
+      wave: 2
     }
   ],
-  refreshHours: 12,
-  graceHours: 2,
+  refreshHours: 24,
+  graceHours: 4,
   prishtinaAnchor: "2026-11-16"
 };
 
@@ -221,6 +645,10 @@ var collectorOrigins = fare_warm_default.origins.map(
 function originAirports(origin) {
   const entry = fare_warm_default.origins.find((o) => o.code === origin);
   return entry?.airports?.length ? entry.airports : [origin];
+}
+function originWave(origin) {
+  const entry = fare_warm_default.origins.find((o) => o.code === origin);
+  return entry?.wave ?? 1;
 }
 function originNights(origin) {
   const entry = fare_warm_default.origins.find((o) => o.code === origin);
@@ -242,9 +670,13 @@ var wrongOriginLimit = 10;
 function splitWrongOrigin(rows, origin) {
   const kept = [];
   const wrong = {};
+  const neighbours = fare_warm_default.origins.find(
+    (o) => o.code === origin
+  )?.neighbours;
   for (const row of rows) {
     const r = row;
     if (r && typeof r === "object" && r.origin && r.origin !== origin) {
+      if (neighbours?.includes(String(r.origin))) continue;
       const key = String(r.origin) + (r.origin_airport ? "/" + String(r.origin_airport) : "");
       wrong[key] = (wrong[key] ?? 0) + 1;
     } else kept.push(row);
@@ -273,12 +705,16 @@ function reassessment(today) {
   return { week, cohort, dates };
 }
 export {
+  MAX_TICKET_CENTS,
   addDays,
   collectorOrigins,
+  displayableObservation,
+  isCalendarDate,
   monthDays,
   nextMonth,
   originAirports,
   originNights,
+  originWave,
   parseFareFetch,
   reassessment,
   referenceCalendarDate,
