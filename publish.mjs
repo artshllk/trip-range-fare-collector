@@ -1,6 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { addDays, referenceCalendarDate } from "./format.mjs";
+import {
+  addDays,
+  displayableObservation,
+  referenceCalendarDate,
+} from "./format.mjs";
 import {
   budgetLeft,
   fullyCounted,
@@ -60,9 +64,9 @@ export function chooseReceipt(context, fx) {
       fareCents,
       observedAt,
     ] of group.rows) {
-      const age = now - Date.parse(observedAt);
+      // The homepage shows the receipt only while /plan would list its fare.
       if (
-        !(age >= 0 && age < 2 * DAY) ||
+        !displayableObservation(observedAt, now) ||
         departure <= today ||
         !Number.isSafeInteger(fareCents) ||
         fareCents <= 0 ||
@@ -138,7 +142,7 @@ function database(statement) {
       input: "set statement_timeout=120000;\n" + statement,
       encoding: "utf8",
       timeout: 145000,
-      maxBuffer: 4 * 1024 * 1024,
+      maxBuffer: 64 * 1024 * 1024,
     },
   );
   if (p.status !== 0) throw Error("publication-storage-unavailable");

@@ -43,22 +43,43 @@ export function buildGroups(slot, context) {
   );
 }
 
-export function storageAllows(row) {
+/**
+ * Storage stop, owner decision 10 December 2026 for 50 departure cities (12 GiB;
+ * was 4 GiB from 8 December, 900 MiB on Free): no new origin-month starts above
+ * 12 GiB, or above 900/1024 of a lower enforced cluster limit
+ * (neon.max_cluster_size), so a 1 GiB limit still stops at 900 MiB. When the plan
+ * sets no cluster limit the 12 GiB stop alone applies. A malformed measurement fails closed. Retention is unchanged
+ * (8 days, raw 2 days).
+ */
+export const STORAGE_STOP_BYTES = 12 * 1024 ** 3;
+/** Above this (7 GiB) the run summary carries a warning; collection continues. */
+export const STORAGE_WARN_BYTES = 7 * 1024 ** 3;
+
+export function storageCheck(row) {
+  const used = /^\d+$/.test(row?.used_bytes ?? "")
+    ? Number(row.used_bytes)
+    : NaN;
+  const raw = row?.limit_bytes;
+  const limit =
+    raw === null || raw === undefined
+      ? Infinity
+      : typeof raw === "string" && /^\d+$/.test(raw)
+        ? Number(raw)
+        : NaN;
   if (
-    typeof row?.used_bytes !== "string" ||
-    !/^\d+$/.test(row.used_bytes) ||
-    typeof row.limit_bytes !== "string" ||
-    !/^\d+$/.test(row.limit_bytes)
+    !Number.isSafeInteger(used) ||
+    !(limit === Infinity || (Number.isSafeInteger(limit) && limit > 0))
   )
-    return false;
-  const used = Number(row.used_bytes),
-    limit = Number(row.limit_bytes);
-  return (
-    Number.isSafeInteger(used) &&
-    Number.isSafeInteger(limit) &&
-    limit > 0 &&
-    used <= Math.min(900 * 1024 ** 2, Math.floor((limit * 900) / 1024))
+    return { allowed: false, warn: false };
+  const stop = Math.min(
+    STORAGE_STOP_BYTES,
+    limit === Infinity ? Infinity : Math.floor((limit * 900) / 1024),
   );
+  return { allowed: used <= stop, warn: used > STORAGE_WARN_BYTES };
+}
+
+export function storageAllows(row) {
+  return storageCheck(row).allowed;
 }
 
 export function parsePage(

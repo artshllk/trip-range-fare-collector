@@ -56,11 +56,20 @@ test("one eligible fare with complete costs can supply the receipt", () => {
 });
 test("unknown costs cannot produce a home receipt", () =>
   assert.equal(chooseReceipt({ ...context, taxes: [] }, undefined), null));
-test("a fare at its deadline cannot produce a home receipt", () => {
+test("a fare at its deadline (96 hours) cannot produce a home receipt", () => {
   const candidates = [
-    { origin: "AAA", rows: [[...row.slice(0, 5), "2030-06-29T12:00:00.000Z"]] },
+    { origin: "AAA", rows: [[...row.slice(0, 5), "2030-06-27T12:00:00.000Z"]] },
   ];
   assert.equal(chooseReceipt({ ...context, candidates }, undefined), null);
+  // 48 hours old is still listed (owner decision, 10 December 2026).
+  const older = [
+    { origin: "AAA", rows: [[...row.slice(0, 5), "2030-06-29T12:00:00.000Z"]] },
+  ];
+  assert.equal(
+    chooseReceipt({ ...context, candidates: older }, undefined)?.example
+      .observedAt,
+    "2030-06-29T12:00:00.000Z",
+  );
 });
 const currencies = [
   "EUR",
