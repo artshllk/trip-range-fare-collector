@@ -2,14 +2,13 @@
 // Synthetic only: no provider, no database. Used by the queue tests.
 import { collectorOrigins, originNights } from "./format.mjs";
 import { endpointLimits } from "./provider.mjs";
-import { runSlot } from "./worker.mjs";
+import { LANES, runSlot } from "./worker.mjs";
 
 const HALF_DAY = 12 * 3_600_000;
-const LANES = 6;
 
 /**
  * `perStayLength`: latest-price lookups one origin costs per stay length, both
- * months together. The six lanes share the lookup limit equally; the exact-date
+ * months together. The lanes (LANES) share the lookup limit equally; the exact-date
  * reads run on their own, faster limit and are not counted.
  */
 export async function simulate({
@@ -18,11 +17,13 @@ export async function simulate({
   lateMs = 0,
   firstSlot = "2027-01-04T04:17:00.000Z",
   fails = () => false,
+  // Collections before the first window ({ "TIA/2027-01": ISO time }).
+  collectedBefore = {},
 }) {
   // `fails(group, window)`: whether this collection fails.
   const limit = endpointLimits.get("/aviasales/v3/get_latest_prices");
   const msPerLookup = (limit.windowMs / limit.calls) * LANES;
-  const last = {};
+  const last = { ...collectedBefore };
   // Per origin-month, the outcome and run of its latest receipts, newest first.
   const receipts = {};
   const ended = [];

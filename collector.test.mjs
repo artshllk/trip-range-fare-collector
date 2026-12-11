@@ -32,11 +32,22 @@ import {
 } from "./study.mjs";
 import { collections, finishedOrigins, simulate } from "./queue-sim.mjs";
 import {
+  FARE_LAG_MS,
+  failureCode,
+  FRESH_LIMIT_MS,
+  LANES,
+  LEASE_MS,
+  logLine,
+  makeRpc,
   queueOrder,
+  RENEW_TIMEOUT_MS,
+  RPC_TIMEOUT_MS,
   runSlot,
   START_BUDGET_MS,
   summaryWarnings,
+  urgent,
 } from "./worker.mjs";
+import { STORE_ATTEMPTS } from "./collection.mjs";
 
 const slot = "2026-12-04T04:17:00.000Z";
 const date = "2026-12-11",
@@ -657,7 +668,9 @@ const scenarios = {
     missed: 2,
     ageHours: 36,
   },
-  "far over capacity": { perStayLength: 2500, lateMs: HOUR },
+  // Freshness first (worker.mjs urgent): when even the months already collected
+  // do not fit, they keep their place and cities never collected wait.
+  "far over capacity": { perStayLength: 2500, lateMs: HOUR, overloaded: true },
 };
 
 /** Nobody is collected twice while another origin-month is still waiting. */
@@ -683,6 +696,17 @@ for (const [name, expected] of Object.entries(scenarios))
       assert.ok(run.endedAfterMs <= START_BUDGET_MS, "ran past the budget");
     }
     const seen = collections(runs);
+    if (expected.overloaded) {
+      // Nothing collected goes past the freshness limit, and the run says what waited.
+      for (const [key, list] of seen)
+        for (let i = 1; i < list.length; i++)
+          assert.ok(
+            list[i].at - list[i - 1].at < FRESH_LIMIT_MS - FARE_LAG_MS,
+            key + " went stale",
+          );
+      assert.ok(runs.every((run) => run.result.timeStops > 0));
+      return;
+    }
     assert.equal(seen.size, 2 * collectorOrigins.length, "someone never ran");
     assertNoOvertaking(seen);
     // What the first window left undone leads the second.
@@ -730,9 +754,9 @@ test("two failed windows in a row move an origin-month to the back; one success 
       history,
       slot,
     ).map((g) => g.origin);
-  // LON is by far the stalest.
+  // LON is by far the stalest, though not yet near 60 hours (freshness first).
   const last = {
-    "LON/2026-12": "2026-12-01T05:00:00.000Z",
+    "LON/2026-12": "2026-12-02T20:00:00.000Z",
     "BCN/2026-12": "2026-12-03T05:00:00.000Z",
     "WAW/2026-12": "2026-12-03T06:00:00.000Z",
   };
@@ -879,4 +903,329 @@ test("the job's time limit covers the start budget and stays inside the four-hou
   const minutes = Number(/timeout-minutes:\s*(\d+)/.exec(yml)?.[1]);
   assert.ok(minutes * 60_000 >= START_BUDGET_MS + 15 * 60_000, "too short");
   assert.ok(minutes < 240, "outlives the slot window");
+});
+
+// 11 December 2026, 16:17 UTC: two months failed and the run stopped on database
+// calls that did not answer within 25 s (docs/collector/slot-cutover.md).
+const claimed = (extra = {}) => ({
+  claim: "claimed",
+  context: empty,
+  storage: { used_bytes: "1", limit_bytes: "1024" },
+  heartbeat: true,
+  ...extra,
+});
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("a slow or failed lease renewal is not a lost lease: the run goes on and settles", async () => {
+  const calls = [];
+  let beats = 0;
+  const result = await runSlot({
+    slot,
+    token: "fixture",
+    now,
+    leaseNow: () => 0,
+    renewEveryMs: 2,
+    rpc: async (name, ...args) => {
+      calls.push([name, ...args]);
+      if (name === "heartbeat" && ++beats === 1)
+        throw Error("db-timeout:heartbeat");
+      return claimed()[name];
+    },
+    work: () => pause(5),
+  });
+  assert.ok(beats > 1, "renewals went on after the slow one");
+  assert.equal(result.renewalsSlow, 1);
+  assert.equal(result.outcome, "complete");
+  assert.deepEqual(calls.at(-1), ["finish", "complete", null]);
+});
+
+test("no confirmed renewal for 80 s ends the run unsettled, with its counters", async () => {
+  assert.equal(LEASE_MS, 80_000);
+  const calls = [];
+  let lease = 0;
+  const error = await runSlot({
+    slot,
+    token: "fixture",
+    now,
+    leaseNow: () => lease,
+    renewEveryMs: 2,
+    rpc: async (name) => {
+      calls.push(name);
+      if (name === "heartbeat") throw Error("db-timeout:heartbeat");
+      return claimed()[name];
+    },
+    work: async () => {
+      lease += 10_000;
+      await pause(5);
+    },
+  }).catch((e) => e);
+  assert.equal(error.message, "lease-lost");
+  assert.equal(error.result.outcome, "failed");
+  assert.equal(error.result.failures["lease-lost"], 1);
+  assert.ok(error.result.completed > 0 && error.result.completed < 20);
+  // No finish: the slot stays unsettled, the next window starts afresh.
+  assert.ok(!calls.includes("finish") && !calls.includes("cleanup"));
+});
+
+test("the database answering that the lease is gone ends the run at once", async () => {
+  const calls = [];
+  const error = await runSlot({
+    slot,
+    token: "fixture",
+    now,
+    leaseNow: () => 0,
+    renewEveryMs: 2,
+    rpc: async (name) => {
+      calls.push(name);
+      return claimed({ heartbeat: false })[name];
+    },
+    work: () => pause(5),
+  }).catch((e) => e);
+  assert.equal(error.message, "lease-lost");
+  assert.ok(error.result.completed < 2 * collectorOrigins.length);
+  assert.ok(!calls.includes("finish"));
+});
+
+test("the lease renewal waits longer than any other database call, and still inside the lease", async (t) => {
+  assert.ok(RPC_TIMEOUT_MS < RENEW_TIMEOUT_MS && RENEW_TIMEOUT_MS < LEASE_MS);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const hanging = {
+    query: (_query, _values, { fetchOptions: { signal } }) =>
+      new Promise((_, reject) =>
+        signal.addEventListener("abort", () => reject(Error("aborted"))),
+      ),
+  };
+  const actor = "00000000-0000-4000-8000-000000000000";
+  const rpc = makeRpc("unused", slot, actor, hanging);
+  const settled = [];
+  const store = rpc("store", "k", {}, [], { data: [] }).catch((e) => {
+    settled.push("store");
+    return e;
+  });
+  const beat = rpc("heartbeat").catch((e) => {
+    settled.push("heartbeat");
+    return e;
+  });
+  t.mock.timers.tick(RPC_TIMEOUT_MS);
+  assert.equal((await store).message, "db-timeout:store");
+  assert.deepEqual(settled, ["store"]);
+  t.mock.timers.tick(RENEW_TIMEOUT_MS - RPC_TIMEOUT_MS);
+  assert.equal((await beat).message, "db-timeout:heartbeat");
+  const broken = makeRpc("unused", slot, actor, {
+    query: async () => {
+      throw Error("connection to a private host failed");
+    },
+  });
+  assert.equal(
+    (await broken("context").catch((e) => e)).message,
+    "db-error:context",
+  );
+});
+
+test("a page store that times out is repeated; three failures fail the month with their reason", async () => {
+  const group = { origin: "TIA", month: "2026-12", dates: [date] };
+  const collect = async (failures) => {
+    let left = failures;
+    const stored = new Set();
+    const metrics = { restored: 0, storeMs: 0 };
+    const rpc = async (cmd, key) => {
+      if (cmd !== "store") throw Error("unexpected");
+      if (left-- > 0) throw Error("db-timeout:store");
+      stored.add(key);
+    };
+    const provider = {
+      read: async (url) => ({
+        body: data(
+          url.pathname.endsWith("prices_for_dates")
+            ? url.searchParams.get("return_at") === returning
+              ? [fixture]
+              : []
+            : [stamp],
+        ),
+      }),
+    };
+    await collectGroup(group, {
+      rpc,
+      provider,
+      checkpoints: new Set(),
+      healthy: () => true,
+      metrics,
+      now,
+    });
+    return { stored, metrics };
+  };
+  const once = await collect(1);
+  assert.equal(once.metrics.retried, 1);
+  assert.equal(once.stored.size, (await collect(0)).stored.size);
+  const error = await collect(STORE_ATTEMPTS).catch((e) => e);
+  assert.equal(failureCode(error), "db-timeout:store");
+});
+
+test("failure reasons are fixed codes in the run summary, never in the log line", async () => {
+  assert.equal(failureCode(Error("db-timeout:store")), "db-timeout:store");
+  assert.equal(failureCode(Error("provider-timeout")), "provider-timeout");
+  assert.equal(failureCode(Error("password authentication failed")), "other");
+  const result = {
+    outcome: "failed",
+    failures: { "lease-lost": 1, "db-timeout:store": 2 },
+  };
+  assert.match(
+    summaryWarnings(result),
+    /^Failure reasons: db-timeout:store ×2, lease-lost ×1\.$/m,
+  );
+  // The public log line keeps counters only (scripts/verify-public-collector.mjs).
+  assert.equal(JSON.parse(logLine(result)).failures, undefined);
+  // A month that fails is counted under its reason.
+  const counted = await runSlot({
+    slot,
+    token: "fixture",
+    now,
+    rpc: async (name) => claimed()[name],
+    work: async (g) => {
+      if (g.origin === "BUD" && g.month === "2026-12")
+        throw Error("db-timeout:store");
+    },
+  });
+  assert.equal(counted.outcome, "failed");
+  assert.deepEqual(counted.failures, { "db-timeout:store": 1 });
+  // Provider failures carry codes too.
+  const p = createProvider({
+    token: "fixture",
+    healthy: () => true,
+    now,
+    wait: async () => {},
+    persistCooldown: async () => {},
+    fetcher: async () => {
+      throw Object.assign(Error("timed out"), { name: "TimeoutError" });
+    },
+  });
+  assert.equal(
+    (await p.read(latestUrl("TIA", "IST", date)).catch((e) => e)).message,
+    "provider-timeout",
+  );
+});
+
+test("freshness first: a live city-month near 60 hours leads, even before cities never collected", () => {
+  const next = "2026-12-12T04:17:00.000Z";
+  assert.equal(FRESH_LIMIT_MS, 60 * HOUR);
+  const g = (origin, month = "2026-12") => ({ origin, month });
+  const last = {
+    // 48 h at the next window (16:17), counted 54 h: not yet.
+    "TIA/2026-12": "2026-12-10T16:20:00.000Z",
+    // 53.97 h counted: not yet; 60 h and 72 h: urgent.
+    "BCN/2026-12": "2026-12-10T10:18:00.000Z",
+    "LON/2026-12": "2026-12-10T04:20:00.000Z",
+    "WAW/2026-12": "2026-12-09T16:20:00.000Z",
+    // The PRN panel is never urgent.
+    "PRN/2027-01": "2026-12-07T17:39:00.000Z",
+  };
+  const groups = [
+    g("TIA"),
+    g("BCN"),
+    g("LON"),
+    g("WAW"),
+    g("BUD"),
+    g("PRN", "2027-01"),
+  ];
+  const order = (failed = {}) =>
+    queueOrder(groups, { last, failed }, next).map((x) => x.origin);
+  assert.deepEqual(order(), ["WAW", "LON", "BUD", "PRN", "BCN", "TIA"]);
+  assert.deepEqual(
+    groups.filter((x) => urgent(x, last, next)).map((x) => x.origin),
+    ["LON", "WAW"],
+  );
+  // Failing in two windows in a row: behind the other urgent ones, still first.
+  assert.deepEqual(
+    order({ "WAW/2026-12": { windows: 2, at: "2026-12-11T19:00:00.000Z" } }),
+    ["LON", "WAW", "BUD", "PRN", "BCN", "TIA"],
+  );
+});
+
+test("freshness first: Tirana, London, Barcelona and Warsaw stay under 60 hours while 46 new cities fill", async () => {
+  const live = ["TIA", "LON", "BCN", "WAW"];
+  const months = ["2026-12", "2027-01"];
+  const collectedBefore = Object.fromEntries(
+    live.flatMap((o) => months.map((m) => [o + "/" + m, "2026-12-11T04:40:00.000Z"])),
+  );
+  const firstSlot = "2026-12-12T04:17:00.000Z";
+  for (const [perStayLength, lateMs] of [
+    [646, 0],
+    [837, HOUR],
+  ]) {
+    const windows = 12;
+    const runs = await simulate({
+      windows,
+      perStayLength,
+      lateMs,
+      firstSlot,
+      collectedBefore,
+    });
+    const seen = collections(runs);
+    const end = Date.parse(firstSlot) + windows * 12 * HOUR;
+    for (const key of Object.keys(collectedBefore)) {
+      const times = [
+        Date.parse(collectedBefore[key]),
+        ...(seen.get(key) ?? []).map((c) => c.at),
+        end,
+      ];
+      for (let i = 1; i < times.length; i++)
+        assert.ok(
+          times[i] - times[i - 1] < FRESH_LIMIT_MS - FARE_LAG_MS,
+          key + " went " + (times[i] - times[i - 1]) / HOUR + " h without a collection",
+        );
+    }
+    assert.equal(seen.size, 2 * collectorOrigins.length, "a new city never filled");
+  }
+});
+
+test("an unfinished slot: the next window starts afresh and its months count as not collected", async () => {
+  // The state after 11 December 16:17: lease lapsed, slot unsettled, the six new
+  // cities stored pages but no month receipt, BUD and ROM December failed once.
+  const next = "2026-12-12T04:17:00.000Z";
+  const live = ["TIA", "LON", "BCN", "WAW"];
+  const last = Object.fromEntries(
+    live.flatMap((o) =>
+      ["2026-12", "2027-01"].map((m) => [o + "/" + m, "2026-12-11T04:40:00.000Z"]),
+    ),
+  );
+  const failed = {
+    "BUD/2026-12": { windows: 1, at: "2026-12-11T16:41:03.000Z" },
+    "ROM/2026-12": { windows: 1, at: "2026-12-11T16:41:03.000Z" },
+  };
+  const calls = [],
+    started = [];
+  const result = await runSlot({
+    slot: next,
+    token: "fixture",
+    now: () => Date.parse(next),
+    rpc: async (name, ...args) => {
+      calls.push([name, ...args]);
+      return claimed({
+        // Checkpoints belong to a slot: none of 16:17's pages are replayed.
+        context: {
+          pages: [],
+          groups: [],
+          prn: ["2026-12", "2027-01", "2027-02", "2027-03", "2027-04"],
+          last,
+          failed,
+        },
+      })[name];
+    },
+    work: async (g) => {
+      started.push(g.origin + "/" + g.month);
+    },
+  });
+  assert.equal(result.outcome, "complete");
+  assert.equal(result.urgent, 0);
+  assert.equal(started.length, 2 * collectorOrigins.length);
+  // Every city never collected (BUD and ROM included) goes before the four live ones.
+  const firstLive = started.findIndex((k) => live.includes(k.slice(0, 3)));
+  assert.equal(firstLive, started.length - 8);
+  assert.ok(started.indexOf("BUD/2026-12") < firstLive);
+  assert.ok(started.indexOf("ROM/2026-12") < firstLive);
+  assert.deepEqual(calls.at(-1), ["finish", "complete", null]);
+});
+
+test("lanes: four origin-months at once", () => {
+  assert.equal(LANES, 4);
 });

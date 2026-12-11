@@ -124,12 +124,26 @@ export function createProvider({
     state.pending++;
     inFlight++;
     metrics[url.pathname.endsWith("/prices_for_dates") ? "exact" : "latest"]++;
+    // Failures carry a fixed code (worker.mjs FAILURE_CODES), never provider text.
+    const failed = (error) =>
+      signal.aborted
+        ? Error("collector-stopped")
+        : Error(
+            error?.name === "TimeoutError"
+              ? "provider-timeout"
+              : "provider-network",
+          );
     try {
-      const response = await fetcher(url, {
-        headers: { "X-Access-Token": token },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-        redirect: "error",
-      });
+      let response;
+      try {
+        response = await fetcher(url, {
+          headers: { "X-Access-Token": token },
+          signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+          redirect: "error",
+        });
+      } catch (error) {
+        throw failed(error);
+      }
       if (response.status === 429) {
         stop();
         const duration = cooldownSeconds(response.headers, now());
@@ -158,10 +172,15 @@ export function createProvider({
         state.until = Math.max(state.until, now() + (reset + 1) * 1000);
         if (!state.remaining && reset > 60) await persistCooldown(reset + 1);
       }
-      return {
-        body: await response.json(),
-        httpDate: response.headers.get("date"),
-      };
+      let body;
+      try {
+        body = await response.json();
+      } catch (error) {
+        throw error?.name === "SyntaxError"
+          ? Error("invalid-page")
+          : failed(error);
+      }
+      return { body, httpDate: response.headers.get("date") };
     } finally {
       state.pending--;
       inFlight--;
