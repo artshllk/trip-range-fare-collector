@@ -15,6 +15,10 @@ import {
 } from "./format.mjs";
 import { exactUrl, latestUrl } from "./provider.mjs";
 
+/** Attempts for one page store or checkpoint read (11 December 2026, 16:39 UTC:
+ * one store call past 25 s failed a whole Budapest month). */
+export const STORE_ATTEMPTS = 3;
+
 export const pageKey = (url) =>
   createHash("sha256").update(url.href).digest("hex");
 
@@ -146,6 +150,21 @@ export async function collectGroup(
     airports = originAirports(origin);
   const offers = new Map();
   let wrong = 0;
+  // Storing a page and reading a checkpoint are safe to repeat: a page already
+  // stored for this slot is skipped (fare_slot_store). A call that timed out may
+  // still finish in the database, so a repeat can also meet that page half-stored
+  // and fail on its key; the third attempt then finds it stored.
+  async function patient(call) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await call();
+      } catch (error) {
+        if (attempt >= STORE_ATTEMPTS || !healthy() || provider.stopped)
+          throw error;
+        metrics.retried = (metrics.retried ?? 0) + 1;
+      }
+    }
+  }
   async function pages(url, consume) {
     for (let page = 1; page <= 100; page++) {
       if (!healthy() || provider.stopped) throw Error("collector-stopped");
@@ -153,7 +172,7 @@ export async function collectGroup(
       const key = pageKey(url);
       const restored = checkpoints.has(key);
       const { body, httpDate } = restored
-        ? { body: await rpc("restore", key) }
+        ? { body: await patient(() => rpc("restore", key)) }
         : await provider.read(url);
       const {
         header,
@@ -164,7 +183,9 @@ export async function collectGroup(
       const stored = rows.filter((row) => storableRow(row, origin));
       if (!restored) {
         const start = now();
-        await rpc("store", key, header, databaseRows(stored), body);
+        await patient(() =>
+          rpc("store", key, header, databaseRows(stored), body),
+        );
         metrics.storeMs += now() - start;
         checkpoints.add(key);
       } else metrics.restored++;
